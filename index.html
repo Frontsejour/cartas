@@ -919,10 +919,17 @@ const Sobres = (() => {
     if (!gente) return app.replaceChildren(h('p', { class: 'vacio' }, fallo), h('button', { class: 'boton', on: { click: ruta } }, 'Intentar de nuevo'));
     const u = p[0] && gente.find(x => x.id === p[0].toLowerCase()), s = u && p[1] && S.find(x => x.id === p[1]), c = s && p[2] && s.cartas.find(x => x.id === p[2]), base = [u?.id, s?.id].filter(Boolean).join('/') || '/';
     if (!caja?.open) desde = !!c && base === previa; if (base !== previa) { scr[previa] = scrollY; u ? s ? serie(u, s) : perfil(u) : inicio(); if (p[0] && !u) app.prepend(h('p', { class: 'nota' }, `No hay ninguna colección a nombre de "${p[0]}".`)); scrollTo(0, scr[base] && previa.startsWith(base === '/' ? '' : base) ? scr[base] : 0); previa = base; }
-    if (c) abre(u, s, c); else if (caja?.open) { turno++; const f = app.querySelector(`[data-c="${donde.c.id}"]`); caja.close(); f?.focus({ preventScroll: true }); } }
+    if (c) abre(u, s, c); else if (caja?.open) { turno++; const f = app.querySelector(`[data-c="${donde.c.id}"]`); caja.close(); f?.focus({ preventScroll: true }); if (pendiente) refresca(); } }
   const letras = document.fonts ? Promise.race([Promise.all(['800 40px "Red Hat Display"', '900 40px "Red Hat Display"', '500 20px "Red Hat Text"', '600 20px "Red Hat Text"', '800 20px "Red Hat Text"', '600 20px "Red Hat Mono"'].map(f => document.fonts.load(f))).catch(() => 0), new Promise(r => setTimeout(r, 2500))]) : 0;
   // while the page stays open it catches up by itself, without interrupting an open card or a search
-  async function alDia() { if (muestra || !gente || document.hidden || Date.now() - leido < 110000) return; const antes = JSON.stringify(gente); await lee(); if (JSON.stringify(gente) === antes || caja?.open || document.activeElement?.matches('input,select')) return; const y = scrollY; previa = ''; await ruta(); scrollTo(0, y); }
+  let pendiente = false; async function refresca() { if (!gente) return; if (caja?.open || document.activeElement?.matches('input,select')) { pendiente = true; return; } pendiente = false; const y = scrollY; previa = ''; await ruta(); scrollTo(0, y); }
+  addEventListener('focusout', () => setTimeout(() => pendiente && refresca(), 300));
+  // the doorbell: Streamer.bot rings with the number of the version it has just saved, and that exact version can be read at once
+  const timbreDe = rapida.length ? 'https://ntfy.sh/sobres-' + rapida[0].toLowerCase().replace(/[^a-z0-9]+/g, '-') + '/sse?since=latest' : ''; let timbre = null, ultima = '';
+  async function llega(sha) { if (sha === ultima) return; ultima = sha; for (let i = 0; i < 4 && sha === ultima; i++) { try { const l = ordena(await via(`https://raw.githubusercontent.com/${rapida[0]}/${sha}/${rapida[2]}`, {})); if (gente && reciente(l) < reciente(gente)) return; const cambia = JSON.stringify(l) !== JSON.stringify(gente); gente = l; fallo = ''; leido = Date.now(); if (cambia) refresca(); return; } catch (e) { await new Promise(r => setTimeout(r, 900)); } } }
+  function escucha() { if (!timbreDe || !window.EventSource) return; if (document.hidden) { timbre?.close(); timbre = null; return; } if (timbre) return; timbre = new EventSource(timbreDe); timbre.onmessage = e => { try { const m = /^[0-9a-f]{40}$/.exec(JSON.parse(e.data).message || ''); if (m) llega(m[0]); } catch {} }; }
+  escucha(); addEventListener('visibilitychange', escucha);
+  async function alDia() { if (muestra || !gente || document.hidden || Date.now() - leido < 110000) return; const antes = JSON.stringify(gente); await lee(); if (JSON.stringify(gente) !== antes) refresca(); }
   setInterval(alDia, 120000); addEventListener('visibilitychange', alDia);
   addEventListener('hashchange', ruta); Promise.resolve(letras).then(ruta);
 })();
